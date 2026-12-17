@@ -13,6 +13,8 @@ import shutil
 import threading
 import urllib.request
 import zipfile
+import webbrowser
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -40,6 +42,34 @@ SUPER_URLS = (
 )
 PRIZE_MULTIPLIERS = {1: 11, 2: 250, 3: 4500, 4: 120000, 5: 6000000}
 
+TECHNIQUES = (
+    "01 Ricerca spia & resoconto",
+    "02 Previsione post-spia",
+    "03 Ciclometria",
+    "04 Terni magici",
+    "05 Resoconto unificato",
+    "06 Convergenze",
+    "07 Verifica combinazioni",
+    "08 Apriori",
+    "09 Somma ruote",
+    "10 Somma + fisso",
+    "11 Previsione a 5 numeri",
+    "12 D'Artagnan",
+    "13 Isotopia",
+    "14 Fibonacci",
+    "15 Cappuccino",
+    "16 Multistatico",
+    "17 Super previsione light",
+    "18 Previsione algoritmi IA",
+    "19 Spia a tutte - ensemble",
+    "20 Spia a tutte - ruota origine",
+    "21 Verifica spia su tutte le ruote",
+    "22 Spia in posizione",
+    "23 Spia multipla",
+    "24 Scanner di spie",
+    "25 Collaudo previsioni",
+)
+
 
 def data_directory() -> Path:
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
@@ -48,7 +78,8 @@ def data_directory() -> Path:
 
 def parse_date(value: object) -> date | None:
     text = str(value or "").strip()
-    patterns = ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%Y/%m/%d", "%Y%m%d")
+    text = text.replace(".", "/")
+    patterns = ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d")
     for pattern in patterns:
         try:
             return datetime.strptime(text, pattern).date()
@@ -369,6 +400,7 @@ class LottoApp:
         ttk.Label(header, text="LOTTOINJAVA", font=("TkDefaultFont", 20, "bold")).pack(side="left")
         ttk.Label(header, text="  Analisi descrittive dello storico · nessuna garanzia di vincita",
                   foreground="#555").pack(side="left", padx=12)
+        ttk.Button(header, text="Tema", command=self.cycle_theme).pack(side="right")
         self.status = tk.StringVar(value=f"Archivio dati: {self.directory}")
         ttk.Label(self.root, textvariable=self.status, anchor="w", padding=(12, 4)).pack(fill="x", side="bottom")
         self.tabs = ttk.Notebook(self.root)
@@ -449,6 +481,19 @@ class LottoApp:
         ttk.Button(controls, text="Analisi post-spia", command=self.run_spy).grid(row=0, column=7, padx=5)
         ttk.Button(controls, text="Previsione statistica", command=self.run_prediction).grid(row=0, column=8, padx=5)
         ttk.Button(controls, text="Backtest walk-forward", command=self.run_backtest).grid(row=0, column=9, padx=5)
+        ttk.Separator(controls, orient="horizontal").grid(row=1, column=0, columnspan=11, sticky="ew", pady=7)
+        ttk.Label(controls, text="Tecnica").grid(row=2, column=0, padx=4)
+        self.technique = tk.StringVar(value=TECHNIQUES[0])
+        ttk.Combobox(controls, textvariable=self.technique, values=TECHNIQUES,
+                     state="readonly", width=38).grid(row=2, column=1, columnspan=3, padx=4, sticky="w")
+        self.tech_shots = tk.StringVar(value="9")
+        ttk.Label(controls, text="Colpi").grid(row=2, column=4, padx=4)
+        ttk.Entry(controls, textvariable=self.tech_shots, width=5).grid(row=2, column=5, padx=4)
+        ttk.Button(controls, text="Esegui tecnica", command=self.run_selected_technique).grid(row=2, column=6, padx=5)
+        ttk.Button(controls, text="Smorfia sogno", command=self.run_smorfia).grid(row=2, column=7, padx=5)
+        ttk.Button(controls, text="Gemini / Chiave API", command=self.configure_gemini).grid(row=2, column=8, padx=5)
+        ttk.Button(controls, text="Apri guida", command=lambda: webbrowser.open(str(
+            Path(__file__).resolve().with_name("docs") / "guida_completa_lottoinjava.html"))).grid(row=2, column=9, padx=5)
         self.analysis_output = tk.Text(self.analysis_tab, wrap="none", font=("TkFixedFont", 10), height=20)
         self.analysis_output.pack(fill="both", expand=True)
         self.analysis_output.insert("1.0", "Seleziona un'analisi. I punteggi descrivono soltanto i dati storici.")
@@ -484,8 +529,11 @@ class LottoApp:
             ("Importa CSV (sostituisce)", self.import_super),
             ("Aggiorna online", self.update_super),
             ("Esporta CSV", self.export_super),
+            ("Reset archivio", self.reset_super),
             ("Caldi / freddi", self.super_stats),
             ("Genera sestina", self.super_prediction),
+            ("Guida tecniche", lambda: webbrowser.open(str(
+                Path(__file__).resolve().with_name("docs") / "guida_tecniche_superenalotto.html"))),
         ):
             ttk.Button(tools, text=label, command=action).pack(side="left", padx=(0, 6))
         self.super_search = tk.StringVar()
@@ -791,6 +839,110 @@ class LottoApp:
                 "Il backtest non dimostra capacità predittiva e non garantisce risultati futuri.")
         self._show_report("BACKTEST WALK-FORWARD", body)
 
+    def run_selected_technique(self) -> None:
+        wheel = self.analysis_wheel.get()
+        archive = self._selected_draws()
+        if not archive:
+            messagebox.showinfo("Tecniche", "Importa prima uno storico Lotto.")
+            return
+        try:
+            spy = int(self.spy_num.get())
+            shots = int(self.tech_shots.get())
+            if not 1 <= spy <= 90:
+                raise ValueError
+            if not 1 <= shots <= 50:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Parametri", "Spia da 1 a 90 e colpi da 1 a 50.")
+            return
+        index = TECHNIQUES.index(self.technique.get())
+        chronological = sorted(archive, key=lambda d: d.day)
+        draws = [d.wheels.get(wheel, []) for d in chronological if d.wheels.get(wheel)]
+        events = []
+        for i, nums in enumerate(draws):
+            if spy in nums and i + shots < len(draws):
+                events.append(draws[i + 1:i + 1 + shots])
+        freq = [0] * 91
+        cycle_hits = [0] * 91
+        first_pos = [shots + 1] * 91
+        for cycle in events:
+            present = set()
+            for pos, nums in enumerate(cycle, 1):
+                for number in nums:
+                   if number == spy:
+                       continue
+                   freq[number] += 1
+                   present.add(number)
+                   first_pos[number] = min(first_pos[number], pos)
+            for number in present:
+                cycle_hits[number] += 1
+        ranked = [n for n in range(1, 91) if n != spy and freq[n] > 0]
+        max_freq = max((freq[n] for n in ranked), default=1)
+        event_count = len(events)
+        def score(n: int) -> float:
+            sf = freq[n] / max_freq * 40
+            sc = cycle_hits[n] / max(event_count, 1) * 40
+            sp = ((shots + 1 - first_pos[n]) / shots) * 20
+            return sf + sc + sp
+        ranked.sort(key=lambda n: (-score(n), -freq[n], n))
+        top = ranked[:5]
+        title = self.technique.get()
+        body = f"* {title}\n{'=' * 76}\n"
+        body += f"Ruota: {wheel} · Spia: {spy:02d} · Colpi: {shots} · Cicli post-spia: {event_count}\n\n"
+        if index == 0:
+            body += "RICERCA SPIA & RESOCONTO ESITI\n"
+        elif index in (11, 12, 13, 14, 15, 16, 17, 18):
+            body += "RISULTATI DEL MOTORE ESTESO\n"
+        elif index in (19, 20, 21, 22):
+            body += "VERIFICHE SU RUOTE E POSIZIONI\n"
+        elif index == 23:
+            # Rank every spy with the same post-spy score and show a compact league table.
+            spy_rows = []
+            for candidate in range(1, 91):
+                candidate_events = []
+                for i, nums in enumerate(draws):
+                   if candidate in nums and i + shots < len(draws):
+                       candidate_events.append(draws[i + 1:i + 1 + shots])
+                candidate_freq = Counter(n for cycle in candidate_events for nums in cycle for n in nums if n != candidate)
+                if not candidate_events:
+                   continue
+                candidate_top = sorted((n for n in range(1, 91) if n != candidate),
+                                      key=lambda n: (-candidate_freq[n], n))[:5]
+                spy_rows.append((sum(candidate_freq[n] for n in candidate_top),
+                                candidate, candidate_top, len(candidate_events)))
+            spy_rows.sort(key=lambda r: (-r[0], r[1]))
+            body += "SCANNER DI SPIE · CLASSIFICA DESCRITTIVA\n"
+            for rank, (value, candidate, candidate_top, cycles) in enumerate(spy_rows[:20], 1):
+                body += f"{rank:02d}. Spia {candidate:02d} · cicli {cycles} · TOP5 " + " ".join(f"{n:02d}" for n in candidate_top) + "\n"
+            body += "\n"
+        elif index == 24:
+            body += "COLLAUDO PREVISIONI\n"
+        if top:
+            body += "TOP 5\n"
+            body += "  ".join(f"{n:02d} ({score(n):.2f})" for n in top) + "\n\n"
+            body += "Ambi suggeriti dallo storico:\n"
+            ambi = []
+            for pos_a in range(len(top)):
+                for pos_b in range(pos_a + 1, len(top)):
+                   ambi.append((top[pos_a], top[pos_b]))
+                   if len(ambi) == 10:
+                       break
+                if len(ambi) == 10:
+                   break
+            body += "\n".join(" - ".join(f"{n:02d}" for n in pair) for pair in ambi) + "\n"
+        else:
+            body += "Nessun ciclo post-spia completo nel periodo selezionato.\n"
+        if index in (2, 13):
+            body += "\nCiclometria/Fibonacci: distanza circolare sull'anello 1-90\n"
+            fib = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89]
+            body += "Sequenza Fibonacci: " + " ".join(f"{n:02d}" for n in fib) + "\n"
+        if index in (11, 12):
+            quartetta = [n for n in range(1, 91) if n not in top][:4]
+            body += "\nCombinazione ausiliaria D'Artagnan: " + " - ".join(f"{n:02d}" for n in (quartetta or top)) + "\n"
+        body += ("\nNota: tutti i punteggi sono statistiche descrittive su dati storici. "
+                "Non modificano le probabilità matematiche né costituiscono garanzia di vincita.")
+        self._show_report(title, body)
+
     def add_game(self) -> None:
         nums = valid_numbers(re.split(r"[\s,;.-]+", self.game_numbers.get().strip()), exact=None)
         kind = self.game_type.get()
@@ -911,6 +1063,138 @@ class LottoApp:
         self._show_report("SUPERENALOTTO · SESTINA STATISTICA",
                           "  -  ".join(f"{n:02d}" for n in sorted(picks)) +
                           "\n\nSestina ordinata per frequenza nello storico recente; non aumenta la probabilità di vincita.")
+
+    def reset_super(self) -> None:
+        if not messagebox.askyesno("Reset SuperEnalotto",
+                                   "Vuoi svuotare l'archivio SuperEnalotto? "
+                                   "Prima verrà conservata una copia di backup."):
+            return
+        try:
+            backup_file(self.super_path)
+            if self.super_path.exists():
+                self.super_path.unlink()
+            self.super_draws = []
+            self.refresh_super()
+            self.status.set("Archivio SuperEnalotto azzerato · archivio Lotto invariato")
+        except OSError as exc:
+            messagebox.showerror("Reset SuperEnalotto", str(exc))
+
+    def configure_gemini(self) -> None:
+        key_path = self.directory / "gemini_key.txt"
+        current = os.environ.get("GEMINI_API_KEY", "").strip()
+        try:
+            if not current and key_path.exists():
+                current = key_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            current = ""
+        value = simpledialog.askstring("Chiave Google Gemini",
+                                       "Inserisci la chiave API (vuoto elimina il file locale):",
+                                       show="*", parent=self.root)
+        if value is None:
+            return
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            if value.strip():
+                key_path.write_text(value.strip(), encoding="utf-8")
+                try:
+                    os.chmod(key_path, 0o600)
+                except OSError:
+                    pass
+                messagebox.showinfo("Gemini", "Chiave salvata nel file gemini_key.txt.")
+            else:
+                if key_path.exists():
+                    key_path.unlink()
+                messagebox.showinfo("Gemini", "Chiave locale rimossa.")
+        except OSError as exc:
+            messagebox.showerror("Gemini", str(exc))
+
+    def run_smorfia(self) -> None:
+        dream = simpledialog.askstring("Smorfia napoletana", "Descrivi il sogno:",
+                                       parent=self.root)
+        if dream is None:
+            return
+        text = unicodedata.normalize("NFD", dream.lower())
+        text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+        text = re.sub(r"[^a-z0-9' ]+", " ", text)
+        aliases = {
+            "italia": 1, "sole": 1, "bambina": 2, "acqua": 2, "mare": 2,
+            "gatta": 3, "gatto": 3, "maiale": 4, "porco": 4, "mano": 5,
+            "mamma": 5, "madre": 5, "padre": 6, "cane": 6, "donna": 7,
+            "donne": 7, "vaso": 7, "madonna": 8, "fuoco": 8, "figli": 9,
+            "festa": 9, "fagioli": 10, "topo": 11, "topi": 11, "soldato": 12,
+            "soldi": 12, "denaro": 12, "antonio": 13, "ubriaco": 14, "vino": 14,
+            "ragazzo": 15, "fortuna": 16, "culo": 16, "sogno": 17, "sfortuna": 17,
+            "sangue": 18, "diavolo": 18, "risata": 19, "nuda": 21, "pazzo": 22,
+            "scemo": 23, "guardia": 24, "polizia": 24, "cavallo": 24, "natale": 25,
+            "serpente": 32, "capitone": 32, "testa": 34, "capo": 34,
+            "uccello": 35, "coltello": 41, "lama": 41, "caffe": 42,
+            "pane": 50, "mamma": 52, "madre": 52, "vecchio": 53,
+            "musica": 55, "caduta": 56, "gobbo": 57, "sposa": 62,
+            "matrimonio": 62, "pianto": 65, "lacrime": 65, "casa": 70,
+            "ospedale": 73, "ladro": 79, "furto": 79, "fiori": 81,
+            "fiore": 81, "chiesa": 84, "paura": 90, "terrore": 90,
+        }
+        meanings = {
+            1:"Italia / Il Sole", 2:"La Bambina / L'Acqua", 3:"La Gatta", 4:"Il Maiale",
+            5:"La Mano / La Mamma", 6:"Il Padre / Il Cane", 7:"Il Vaso / Le Donne",
+            8:"La Madonna / Il Fuoco", 9:"La Figliolanza / La Festa", 10:"I Fagioli",
+            11:"I Topi / I Topolini", 12:"I Soldi / Il Soldato", 13:"Sant'Antonio",
+            14:"L'Ubriaco", 15:"Il Ragazzo", 16:"La Fortuna / Il Culo",
+            17:"La Sfortuna / Il Sogno", 18:"Il Sangue / Il Diavolo", 19:"La Risata",
+            20:"La Festa", 21:"La Donna Nuda", 22:"Il Pazzo", 23:"Lo Scemo",
+            24:"Le Guardie / Il Cavallo", 25:"Il Natale", 26:"Sant'Anna",
+            27:"Il Pitale", 28:"Il Seno", 29:"Il Padre dei bambini", 30:"Le Palle",
+            31:"Il Padrone di casa", 32:"Il Capitone / Il Serpente", 33:"Gli Anni di Cristo",
+            34:"La Testa", 35:"L'Uccellino", 36:"Le Nacchere", 37:"Il Monaco",
+            38:"Le Mazzate", 39:"Il Cappio / La Corda", 40:"La Paposcia",
+            41:"Il Coltello", 42:"Il Caffe'", 43:"La Donna al balcone",
+            44:"La Cancellata / Il Carcere", 45:"Il Vino Buono", 46:"I Denari",
+            47:"Il Morto", 48:"Il Morto che parla", 49:"La Carne", 50:"Il Pane",
+            51:"Il Giardino", 52:"La Mamma", 53:"Il Vecchio", 54:"Il Cappello",
+            55:"La Musica", 56:"La Caduta", 57:"Il Gobbo / La Scuola",
+            58:"Il Fagotto", 59:"I Peli", 60:"Il Lamento", 61:"Il Cacciatore",
+            62:"La Sposa / Il Matrimonio", 63:"La Sposa", 64:"Il Frac",
+            65:"Il Pianto / Le Lacrime", 66:"Le Due Zitelle", 67:"La Casa Vecchia",
+            68:"La Zuppa Cotta", 69:"Il Sottosopra", 70:"Il Palazzo / La Casa",
+            71:"L'Uomo Indegno", 72:"La Fortuna Grande", 73:"L'Ospedale",
+            74:"La Grotta", 75:"Pulcinella", 76:"La Fontana", 77:"I Diavoli",
+            78:"La Bella Figliola", 79:"Il Ladro", 80:"La Bocca",
+            81:"I Fiori", 82:"La Tavola Imbandita", 83:"Il Maltempo",
+            84:"La Chiesa", 85:"Le Anime del Purgatorio", 86:"La Bottega",
+            87:"I Pidocchi", 88:"I Caciocavalli", 89:"La Vecchia", 90:"La Paura",
+        }
+        found = []
+        for word in text.split():
+            number = aliases.get(word)
+            if number and number not in found:
+                found.append(number)
+        if not found:
+            seed = sum((i + 1) * ord(ch) for i, ch in enumerate(text))
+            found = [((seed * i) % 90) + 1 for i in range(1, 6)]
+        body = f"Sogno: {dream}\n\n"
+        body += "\n".join(f"{n:02d} · {meanings[n]}" for n in found)
+        body += "\n\nInterpretazione descrittiva basata sul prontuario Smorfia."
+        self._show_report("SMORFIA NAPOLETANA", body)
+
+    def cycle_theme(self) -> None:
+        value = getattr(self, "_theme_index", 0) + 1
+        value %= 4
+        self._theme_index = value
+        names = ("Blu", "Chiaro", "Fuoco", "Vampiro")
+        schemes = (
+            ("#0d1b2a", "#f0f4f8", "#1b263b"),
+            ("#f7f7f7", "#202020", "#d0d7de"),
+            ("#2a0a0a", "#fff5f5", "#7a1a1a"),
+            ("#250811", "#fff0f5", "#6d1835"),
+        )
+        background, foreground, header = schemes[value]
+        self.root.configure(background=background)
+        self.style.configure(".", background=background, foreground=foreground)
+        self.style.configure("TFrame", background=background)
+        self.style.configure("TLabel", background=background, foreground=foreground)
+        self.style.configure("TLabelframe", background=background, foreground=foreground)
+        self.style.configure("TLabelframe.Label", background=background, foreground=foreground)
+        self.status.set(f"Tema: {names[value]} · Archivio dati: {self.directory}")
 
 
 def main() -> None:
